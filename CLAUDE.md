@@ -46,6 +46,7 @@ Test env vars (`BOT_TOKEN`, `ALLOWED_CONTAINERS`, `DISCORD_GUILD_ID`) are set by
 - **Container names and announcement messages are validated at the `docker_control` layer,** not just at the command layer. Don't weaken `_VALID_CONTAINER_NAME` or `_VALID_MSG_CHARS`: the message whitelist is what makes the `/bin/sh -c` template path in `announce_in_game` safe — widening it to quotes, `$`, or backticks reopens shell injection via `!announce`.
 - **Log redaction is handler-level.** If you add a new secret env var, extend the token list passed to `setup_logging()` in [src/bot.py](src/bot.py).
 - **Don't use `asyncio.get_event_loop()`** in new code — it's deprecated. Use `asyncio.run()` or a dedicated thread for sync-launched services.
+- **Pin third-party GitHub Actions to a full commit SHA** with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`); Dependabot updates both. Pass workflow values into `run:` scripts through `env:`, never `${{ }}` inside the script. See CI / CD in @ARCHITECTURE.md.
 
 ## Adding a new command
 
