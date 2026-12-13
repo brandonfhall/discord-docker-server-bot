@@ -23,6 +23,7 @@ updates:
       docker-actions:
         patterns:
           - "docker/*"
+          - "peter-evans/*"
       actions:
         patterns:
           - "actions/*"
