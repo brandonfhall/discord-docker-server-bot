@@ -67,7 +67,7 @@ Enable **Developer Mode** in Discord (User Settings > Advanced) to copy IDs by r
 | `ANNOUNCE_CHANNEL_ID` | | Channel for shutdown/restart announcements | `0` (command channel) |
 | `ANNOUNCE_ROLE_ID` | | Role to @mention during announcements | `0` (none) |
 | `ALLOWED_CHANNEL_IDS` | | Comma-separated channel IDs where commands work | (all) |
-| `STATUS_TOKEN` | | Auth token for the `/status` HTTP API | (open) |
+| `STATUS_TOKEN` | | Auth token for the `/status` HTTP API; without it, logs and permissions are left out | (open) |
 | `CONTAINER_MESSAGE_CMD` | | Shell command template for in-game messages | `echo "Message: {message}"` |
 | `SHUTDOWN_DELAY` | | Seconds between announcement and stop/restart | `300` |
 | `STATUS_PORT` | | Port for the HTTP status API | `8000` |
@@ -134,7 +134,7 @@ Discord Administrators bypass all permission checks.
 
 **`GET /healthz`** — Unauthenticated liveness check. Returns `{"ok": true}` whenever the process is running. Used by the Docker healthcheck; also safe to use for external uptime monitoring.
 
-**`GET /status`** — Returns, as JSON: per-container status and Docker healthcheck state, the full role-permission map, and the last 50 log lines (which include Discord usernames, user IDs, channel names, and every command typed). Treat this endpoint as sensitive.
+**`GET /status`** — Returns, as JSON: per-container status and Docker healthcheck state. When `STATUS_TOKEN` is set, authenticated responses also include the full role-permission map and the last 50 log lines (which include Discord usernames, user IDs, channel names, and every command typed). Treat the token as sensitive.
 
 Each entry under `containers` is `{"status": "<docker status>", "health": "<healthy|unhealthy|starting|null>"}`. `health` is `null` for containers that don't define a `HEALTHCHECK` — most containers won't, and that's expected, not an error.
 
@@ -142,7 +142,7 @@ Authentication (when `STATUS_TOKEN` is set):
 - Header: `X-Auth-Token: <token>` (preferred — doesn't land in proxy/access logs)
 - Query param: `/status?token=<token>`
 
-If `STATUS_TOKEN` is unset, `/status` has no authentication at all. The default compose setup binds the status port to the Docker host's loopback interface only (`127.0.0.1:8000:8000`); set `STATUS_TOKEN` before changing that to expose the port beyond localhost.
+If `STATUS_TOKEN` is unset, `/status` has no authentication and returns container status only, without `permissions` or `logs`. The default compose setup binds the status port to the Docker host's loopback interface only (`127.0.0.1:8000:8000`); set `STATUS_TOKEN` before changing that to expose the port beyond localhost.
 
 **`GET /`** — Redirects to `/status`.
 
@@ -192,7 +192,7 @@ Mounts `src/` for live code updates (container restart required to pick up chang
 - The bot requires `/var/run/docker.sock` access, granting full Docker daemon control on the host. Run only on trusted hosts.
 - `DISCORD_GUILD_ID` locks the bot to a single Discord server and is required (set `ALLOW_ANY_GUILD=true` only if you understand the risk below). Without a guild lock, anyone able to invite the bot to a server they control would gain full container control there: role permissions are matched by **name**, and a Discord Administrator in that server always bypasses permission checks entirely.
 - Keep `BOT_TOKEN` and `STATUS_TOKEN` secret.
-- The `/status` endpoint (see [HTTP Status API](#http-status-api)) exposes recent log lines and the permission map, and has no authentication unless `STATUS_TOKEN` is set. The bundled `docker-compose.yml` binds it to the Docker host's loopback interface only — set `STATUS_TOKEN` before exposing it further.
+- The `/status` endpoint (see [HTTP Status API](#http-status-api)) exposes recent log lines and the permission map to callers with `STATUS_TOKEN`; without a token set it is open but returns container status only. The bundled `docker-compose.yml` binds it to the Docker host's loopback interface only — set `STATUS_TOKEN` before exposing it further.
 - Container names are validated against a strict allowlist regex before any Docker call.
 - All announcement messages are sanitized before being passed to `exec_run`. See the [In-Game Announcements](#in-game-announcements) section for a note on argument injection in command templates.
 - Sensitive tokens are redacted from all log output.

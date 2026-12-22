@@ -31,13 +31,30 @@ class TestHealthzEndpoint(unittest.TestCase):
 class TestStatusEndpoint(unittest.TestCase):
     """Tests for the FastAPI /status route."""
 
+    def test_status_without_token_omits_logs_and_permissions(self):
+        """An open endpoint must not serve Discord usernames/IDs or the role map."""
+        with patch.object(api_module, "STATUS_TOKEN", ""):
+            with patch.object(api_module, "ALLOWED_CONTAINERS", ["test_container"]):
+                with patch("src.api.docker_control.container_status", return_value="running"):
+                    with patch("src.api.docker_control.container_health", return_value=None):
+                        response = client.get("/status")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(), {"ok": True, "containers": {"test_container": {"status": "running", "health": None}}}
+        )
+
+    def test_status_rejects_non_ascii_token(self):
+        with patch.object(api_module, "STATUS_TOKEN", "secret"):
+            response = client.get("/status", params={"token": "é"})
+        self.assertEqual(response.status_code, 401)
+
     def test_status_returns_expected_structure(self):
-        with patch.object(api_module, "STATUS_TOKEN", None):
+        with patch.object(api_module, "STATUS_TOKEN", "secret"):
             with patch.object(api_module, "ALLOWED_CONTAINERS", ["test_container"]):
                 with patch("src.api.docker_control.container_status", return_value="running"):
                     with patch("src.api.docker_control.container_health", return_value="healthy"):
                         with patch("src.api.permissions.list_permissions", return_value={"start": ["admin"]}):
-                            response = client.get("/status")
+                            response = client.get("/status", headers={"X-Auth-Token": "secret"})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertTrue(data["ok"])

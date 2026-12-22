@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import threading
 from typing import Dict, List
 
 from .atomic_io import atomic_write_json
@@ -35,15 +36,43 @@ def _ensure_file():
     if not os.path.exists(PERMISSIONS_FILE):
         logging.info(f"Initializing permissions file at: {os.path.abspath(PERMISSIONS_FILE)}")
         data = {action: list(DEFAULT_ALLOWED_ROLES) for action in sorted(ALL_ACTIONS)}
-        with open(PERMISSIONS_FILE, "w", opener=lambda path, flags: __import__("os").open(path, flags, 0o600)) as f:
-            json.dump(data, f, indent=2)
+        atomic_write_json(PERMISSIONS_FILE, data, indent=2, mode=0o600)
 
 
 _cache = None
 _cache_mtime = 0.0
 
+# Calls arrive on the run_blocking worker threads and the API's threadpool, so
+# every load and read-modify-write is serialized. Reentrant because _load() can
+# call _save() to backfill, and add_role()/remove_role() hold it across both.
+_lock = threading.RLock()
+
+
+def _read_file() -> Dict[str, List[str]]:
+    """Read and validate the permissions file.
+
+    Raises ValueError (which json.JSONDecodeError subclasses) if the file isn't a
+    JSON object. A single malformed entry denies that action instead of discarding
+    the whole file: a bare string such as "ServerAdmin" would otherwise turn the
+    membership test in is_member_allowed() into a substring match.
+    """
+    with open(PERMISSIONS_FILE, "r") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a JSON object, got {type(data).__name__}")
+    for action, roles in data.items():
+        if not isinstance(roles, list):
+            logging.error(f"Permissions entry {action!r} is not a list of role names; denying it to all roles.")
+            data[action] = []
+    return data
+
 
 def _load() -> Dict[str, List[str]]:
+    with _lock:
+        return _load_locked()
+
+
+def _load_locked() -> Dict[str, List[str]]:
     global _cache, _cache_mtime
     _ensure_file()
 
@@ -56,9 +85,8 @@ def _load() -> Dict[str, List[str]]:
         return _cache
 
     try:
-        with open(PERMISSIONS_FILE, "r") as f:
-            data = json.load(f)
-    except json.JSONDecodeError:
+        data = _read_file()
+    except ValueError:
         corrupt_path = PERMISSIONS_FILE + ".corrupt"
         logging.error(
             f"Permissions file {PERMISSIONS_FILE} is corrupted. Restoring defaults; original preserved at {corrupt_path}."
@@ -69,14 +97,13 @@ def _load() -> Dict[str, List[str]]:
             logging.warning(f"Could not preserve corrupted permissions file: {e}")
         _ensure_file()
         try:
-            with open(PERMISSIONS_FILE, "r") as f:
-                data = json.load(f)
-        except json.JSONDecodeError:
+            data = _read_file()
+        except ValueError:
             # The preserve-and-reinit above didn't actually take -- os.replace
             # failed (e.g. a read-only/permission-broken data/ dir), so the
             # corrupt file is still sitting at PERMISSIONS_FILE and
             # _ensure_file() no-op'd because "the file already exists". Re-reading
-            # it just reproduces the same JSONDecodeError. Letting that escape
+            # it just reproduces the same error. Letting that escape
             # here propagates through is_member_allowed -> has_permission and
             # silently kills every privileged command with no reply to the user
             # (L12) -- so degrade to in-memory defaults instead of raising.
@@ -128,22 +155,29 @@ def is_member_allowed(action: str, member) -> bool:
     return any(r in allowed for r in member_role_names)
 
 
+def _with_roles(data: Dict[str, List[str]], action: str, roles: List[str]) -> Dict[str, List[str]]:
+    """Return a copy of *data* with *action* set to *roles*.
+
+    _load() returns the live cache, so editing it in place would apply a grant or
+    revocation in memory even when the _save() that follows fails.
+    """
+    return {**data, action: roles}
+
+
 def add_role(action: str, role_name: str):
-    data = _load()
-    arr = data.get(action, [])
-    if role_name not in arr:
-        arr.append(role_name)
-    data[action] = arr
-    _save(data)
+    with _lock:
+        data = _load()
+        roles = data.get(action, [])
+        if role_name not in roles:
+            roles = [*roles, role_name]
+        _save(_with_roles(data, action, roles))
 
 
 def remove_role(action: str, role_name: str):
-    data = _load()
-    arr = data.get(action, [])
-    if role_name in arr:
-        arr.remove(role_name)
-    data[action] = arr
-    _save(data)
+    with _lock:
+        data = _load()
+        roles = [r for r in data.get(action, []) if r != role_name]
+        _save(_with_roles(data, action, roles))
 
 
 def list_permissions() -> Dict[str, List[str]]:

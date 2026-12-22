@@ -86,6 +86,24 @@ class TestCommandHistory(unittest.TestCase):
         entries = self.history.load(self.test_file)
         self.assertEqual(entries, [])
 
+    def test_record_keeps_corrupt_history_aside(self):
+        corrupt = self.test_file + ".corrupt"
+        self.addCleanup(lambda: os.path.exists(corrupt) and os.remove(corrupt))
+        for content in ("{}", "null", '[{"trunc'):
+            with self.subTest(content=content):
+                with open(self.test_file, "w") as f:
+                    f.write(content)
+                self.history.record(self.test_file, "U", "start")
+                self.assertEqual(len(self.history.load(self.test_file)), 1)
+                with open(corrupt) as f:
+                    self.assertEqual(f.read(), content)
+
+    def test_record_does_not_overwrite_unreadable_history(self):
+        with patch.object(self.history, "_read", side_effect=OSError("I/O error")):
+            with patch.object(self.history, "save") as save:
+                self.history.record(self.test_file, "U", "start")
+        save.assert_not_called()
+
     def test_load_history_corrupted_file(self):
         with open(self.test_file, "w") as f:
             f.write("not json{{{")
