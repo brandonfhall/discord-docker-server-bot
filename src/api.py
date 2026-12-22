@@ -25,12 +25,13 @@ async def verify_token(
     x_auth_token: str = Header(None, alias="X-Auth-Token"),
     query_token: str = Query(None, alias="token"),
 ):
-    # If STATUS_TOKEN is empty (user explicitly disabled it), allow access
+    # Without a STATUS_TOKEN the endpoint is open, and status() leaves out the
+    # permission map and logs.
     if not STATUS_TOKEN:
         return
 
     token = x_auth_token or query_token
-    if not token or not secrets.compare_digest(token, STATUS_TOKEN):
+    if not token or not secrets.compare_digest(token.encode(), STATUS_TOKEN.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -58,6 +59,12 @@ def status():
             "health": docker_control.container_health(name),
         }
 
+    if not STATUS_TOKEN:
+        # Log lines carry Discord usernames, user IDs and typed commands, and the
+        # permission map names the roles worth targeting -- never serve either to
+        # an unauthenticated caller.
+        return {"ok": True, "containers": out}
+
     current_perms = permissions.list_permissions()
 
     recent_logs = []
@@ -66,7 +73,7 @@ def status():
             with open(LOG_FILE, "r", encoding="utf-8", errors="replace") as f:
                 recent_logs = list(deque(f, maxlen=50))
                 recent_logs = [line.strip().replace(BOT_TOKEN, "[REDACTED]") for line in recent_logs]
-                if STATUS_TOKEN and STATUS_TOKEN != BOT_TOKEN:
+                if STATUS_TOKEN != BOT_TOKEN:
                     recent_logs = [line.replace(STATUS_TOKEN, "[REDACTED]") for line in recent_logs]
         except Exception:
             logging.exception("Error reading logs for status endpoint")

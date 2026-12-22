@@ -239,7 +239,7 @@ async def on_ready():
     logging.info(f"Logging to file: {os.path.abspath(LOG_FILE)}")
     logging.info(f"Permissions file: {os.path.abspath(permissions.PERMISSIONS_FILE)}")
     if not STATUS_TOKEN:
-        logging.warning("STATUS_TOKEN is not set — the /status API endpoint is open to unauthenticated access")
+        logging.warning("STATUS_TOKEN is not set — the /status API endpoint is open and omits logs and permissions")
     if not crash_check_loop.is_running():
         crash_check_loop.start()
 

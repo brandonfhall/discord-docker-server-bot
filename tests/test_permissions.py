@@ -37,6 +37,39 @@ class TestPermissions(unittest.TestCase):
         self.assertTrue(os.path.exists(self.test_file))
         self.assertIn("start", data)
 
+    def _member(self, role_name):
+        role = MagicMock()
+        role.name = role_name
+        return MagicMock(roles=[role])
+
+    def test_failed_save_does_not_grant_or_revoke_in_memory(self):
+        permissions._save({a: ["ServerAdmin"] for a in permissions.ALL_ACTIONS})
+        with patch.object(permissions, "atomic_write_json", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                permissions.add_role("stop", "Intruder")
+            with self.assertRaises(OSError):
+                permissions.remove_role("stop", "ServerAdmin")
+        self.assertFalse(permissions.is_member_allowed("stop", self._member("Intruder")))
+        self.assertTrue(permissions.is_member_allowed("stop", self._member("ServerAdmin")))
+
+    def test_non_object_file_is_treated_as_corrupt(self):
+        for content in ("[]", "null"):
+            with self.subTest(content=content):
+                with open(self.test_file, "w") as f:
+                    f.write(content)
+                permissions._cache = None
+                self.assertEqual(set(permissions._load()), set(permissions.ALL_ACTIONS))
+                self.assertTrue(os.path.exists(self.test_file + ".corrupt"))
+
+    def test_malformed_entry_denies_only_that_action(self):
+        data = {a: ["ServerAdmin"] for a in permissions.ALL_ACTIONS}
+        data["stop"] = "ServerAdmin"  # a string, so "Admin" would match as a substring
+        with open(self.test_file, "w") as f:
+            json.dump(data, f)
+        permissions._cache = None
+        self.assertFalse(permissions.is_member_allowed("stop", self._member("Admin")))
+        self.assertTrue(permissions.is_member_allowed("start", self._member("ServerAdmin")))
+
     def test_default_permissions_includes_announce(self):
         if os.path.exists(self.test_file):
             os.remove(self.test_file)

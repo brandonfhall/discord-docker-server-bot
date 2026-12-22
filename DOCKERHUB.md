@@ -30,7 +30,7 @@ volumes:
   bot_data:
 ```
 
-> **Security:** The bot requires `/var/run/docker.sock` access, granting full Docker daemon control. Run only on trusted hosts and keep your tokens secret. `DISCORD_GUILD_ID` is required and locks the bot to a single server — without it, anyone able to invite the bot to a server they control would gain full container control there. The `/status` API includes recent log lines and the permission map; it's bound to the host's loopback by default and has no auth unless `STATUS_TOKEN` is set — set `STATUS_TOKEN` before changing the port mapping to expose it beyond localhost. For stricter Docker socket access, see the [docker-socket-proxy hardening guide](https://github.com/brandonfhall/discord-docker-server-bot#hardening-restricting-docker-socket-access) in the README.
+> **Security:** The bot requires `/var/run/docker.sock` access, granting full Docker daemon control. Run only on trusted hosts and keep your tokens secret. `DISCORD_GUILD_ID` is required and locks the bot to a single server — without it, anyone able to invite the bot to a server they control would gain full container control there. The `/status` API is bound to the host's loopback by default and has no auth unless `STATUS_TOKEN` is set; it includes recent log lines and the permission map only when a token is set — set `STATUS_TOKEN` before changing the port mapping to expose it beyond localhost. For stricter Docker socket access, see the [docker-socket-proxy hardening guide](https://github.com/brandonfhall/discord-docker-server-bot#hardening-restricting-docker-socket-access) in the README.
 
 ## Environment Variables
 
@@ -42,7 +42,7 @@ volumes:
 | `DEFAULT_ALLOWED_ROLES` | | Roles allowed to use commands on first run | `ServerAdmin` |
 | `SHUTDOWN_DELAY` | | Seconds between announcement and stop/restart | `300` |
 | `CONTAINER_MESSAGE_CMD` | | Shell command for in-game messages (`{message}` placeholder) | `echo "Message: {message}"` |
-| `STATUS_TOKEN` | | Auth token for the `/status` HTTP API | (open) |
+| `STATUS_TOKEN` | | Auth token for the `/status` HTTP API; without it, logs and permissions are left out | (open) |
 | `ANNOUNCE_CHANNEL_ID` | | Channel for shutdown/restart announcements | `0` (command channel) |
 | `ANNOUNCE_ROLE_ID` | | Role to @mention during announcements | `0` (none) |
 | `ALLOWED_CHANNEL_IDS` | | Comma-separated channel IDs where commands work | (all) |
